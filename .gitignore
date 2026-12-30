@@ -1,0 +1,26 @@
+# ===== SECRETS - never upload =====
+.env
+secrets/
+token.json
+credentials.json
+*.pem
+*.key
+
+# ===== Personal data =====
+memory/
+logs/
+
+# ===== Big downloaded files (copy these by hand to a new PC) =====
+models/
+voices/
+
+# ===== Python environments and clutter =====
+.venv/
+venv*/
+Include*/
+Lib*/
+Scripts*/
+pyvenv.cfg
+__pycache__/
+*.pyc
+.vscode/

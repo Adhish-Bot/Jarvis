@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JARVIS - Output</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#070b14; --panel:#0e1626; --line:#1c2a44; --text:#dbe7ff;
+          --dim:#7d90b3; --accent:#2ec8ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font-family:"Segoe UI", system-ui, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:10px; padding:12px 18px;
+           border-bottom:1px solid var(--line); background:#0a1120; }
+  .logo { letter-spacing:.3em; font-weight:600; color:var(--accent); }
+  .dot { width:9px; height:9px; border-radius:50%; background:#5b6b86; margin-left:auto; }
+  .dot.on { background:#3dffb0; box-shadow:0 0 8px #3dffb0; }
+  #statusText { font-size:12px; color:var(--dim); }
+  #feed { flex:1; overflow-y:auto; padding:18px; display:flex; flex-direction:column; gap:14px; }
+  #empty { margin:auto; color:var(--dim); text-align:center; }
+  .who { font-size:11px; letter-spacing:.12em; color:var(--dim); margin-bottom:4px; }
+  .msg { max-width:88%; padding:10px 14px; border-radius:12px; line-height:1.45;
+         background:var(--panel); border:1px solid var(--line); }
+  .msg.user { align-self:flex-end; background:#12233f; }
+  .msg.jarvis .who { color:var(--accent); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+          padding:16px 18px; line-height:1.5; }
+  .card h2,.card h3,.card h4,.card h5 { margin:.2em 0 .5em; color:var(--accent); }
+  .card p { margin:.4em 0; }
+  .card ul,.card ol { margin:.4em 0; padding-left:1.4em; }
+  code { background:#0a1322; padding:1px 6px; border-radius:5px; color:#9fe3ff; }
+  table { border-collapse:collapse; width:100%; margin:.6em 0; font-size:14px; }
+  th,td { border:1px solid var(--line); padding:7px 10px; text-align:left; }
+  th { background:#12203a; color:var(--accent); }
+  .wx-main { display:flex; align-items:center; gap:18px; }
+  .wx-icon { font-size:54px; }
+  .wx-temp { font-size:44px; font-weight:600; }
+  .wx-cond { color:var(--dim); }
+  .wx-loc { margin:6px 0 10px; letter-spacing:.1em; color:var(--accent); }
+  .wx-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:10px; }
+  .stat { background:#0a1322; border-radius:10px; padding:8px 12px; }
+  .stat b { display:block; font-size:11px; letter-spacing:.1em; color:var(--dim); font-weight:500; }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">J.A.R.V.I.S</span>
+  <span class="dot" id="dot"></span><span id="statusText">offline</span>
+</header>
+<main id="feed"><div id="empty">Waiting for Jarvis...<br>Start him with start_jarvis.bat</div></main>
+
+<script>
+const feed = document.getElementById("feed");
+
+// ---- safe text handling: everything is escaped before it touches the page ----
+const esc = s => String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function inline(s) {
+  s = esc(s);
+  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  return s;
+}
+const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(x => x.trim());
+function tableHtml(head, rows) {
+  return "<table><thead><tr>" + head.map(h => `<th>${inline(h)}</th>`).join("") +
+    "</tr></thead><tbody>" +
+    rows.map(r => "<tr>" + r.map(c => `<td>${inline(c)}</td>`).join("") + "</tr>").join("") +
+    "</tbody></table>";
+}
+
+// A tiny markdown reader: headings, bold, italics, lists, tables, code
+function md(src) {
+  const lines = String(src).replace(/\r/g, "").split("\n");
+  let html = "", list = null, i = 0;
+  const closeList = () => { if (list) { html += `</${list}>`; list = null; } };
+  const isRow = l => /^\s*\|.*\|\s*$/.test(l);
+  while (i < lines.length) {
+    const line = lines[i];
+    if (isRow(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      closeList();
+      const head = cells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && isRow(lines[i])) { rows.push(cells(lines[i])); i++; }
+      html += tableHtml(head, rows);
+      continue;
+    }
+    let m;
+    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) {
+      closeList();
+      const n = Math.min(m[1].length + 1, 5);
+      html += `<h${n}>${inline(m[2])}</h${n}>`;
+    } else if ((m = line.match(/^\s*[-*]\s+(.*)$/))) {
+      if (list !== "ul") { closeList(); html += "<ul>"; list = "ul"; }
+      html += `<li>${inline(m[1])}</li>`;
+    } else if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
+      if (list !== "ol") { closeList(); html += "<ol>"; list = "ol"; }
+      html += `<li>${inline(m[1])}</li>`;
+    } else if (line.trim() === "") {
+      closeList();
+    } else {
+      closeList();
+      html += `<p>${inline(line)}</p>`;
+    }
+    i++;
+  }
+  closeList();
+  return html;
+}
+
+// ---- adding things to the feed ----
+function add(html, cls) {
+  const empty = document.getElementById("empty");
+  if (empty) empty.remove();
+  const d = document.createElement("div");
+  d.className = cls;
+  d.innerHTML = html;
+  feed.appendChild(d);
+  feed.scrollTop = feed.scrollHeight;
+}
+
+const stat = (label, val) =>
+  (val === undefined || val === null || val === "") ? "" :
+  `<div class="stat"><b>${esc(label)}</b>${esc(val)}</div>`;
+
+function weatherCard(d) {
+  return `<div class="wx-main"><div class="wx-icon">${esc(d.icon || "")}</div>
+    <div><div class="wx-temp">${esc(d.temp)}&deg;${esc(d.unit || "")}</div>
+    <div class="wx-cond">${esc(d.condition || "")}</div></div></div>
+    <div class="wx-loc">${esc((d.location || "").toUpperCase())}</div>
+    <div class="wx-grid">${stat("HIGH", d.high)}${stat("LOW", d.low)}
+    ${stat("HUMIDITY", d.humidity)}${stat("WIND", d.wind)}</div>`;
+}
+
+function handle(m) {
+  if (m.type === "state") return;
+  if (m.type === "clear") { feed.innerHTML = ""; return; }
+  if (m.type === "user") {
+    add(`<div class="who">YOU &middot; ${esc(m.time)}</div>${esc(m.text)}`, "msg user");
+  } else if (m.type === "jarvis") {
+    add(`<div class="who">JARVIS &middot; ${esc(m.time)}</div>${esc(m.text)}`, "msg jarvis");
+    if (m.screen) add(md(m.screen), "card");
+  } else if (m.type === "card") {
+    const d = m.data || {};
+    if (m.kind === "weather") add(weatherCard(d), "card");
+    else if (m.kind === "table")
+      add((d.title ? `<h3>${inline(d.title)}</h3>` : "") + tableHtml(d.columns || [], d.rows || []), "card");
+    else add((d.title ? `<h3>${inline(d.title)}</h3>` : "") + md(d.body || ""), "card");
+  }
+}
+
+// ---- connect to Jarvis (reconnects automatically) ----
+const dot = document.getElementById("dot");
+const statusText = document.getElementById("statusText");
+const es = new EventSource("/events?view=panel");
+es.onopen = () => { dot.classList.add("on"); statusText.textContent = "connected"; };
+es.onerror = () => { dot.classList.remove("on"); statusText.textContent = "offline"; };
+es.onmessage = e => handle(JSON.parse(e.data));
+</script>
+</body>
+</html>

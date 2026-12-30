@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JARVIS</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #04070d; overflow: hidden;
+               font-family: "Segoe UI", system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #label { position: fixed; left: 0; right: 0; bottom: 7%; text-align: center;
+           letter-spacing: .35em; font-size: 13px; color: #7fdcff;
+           text-shadow: 0 0 12px currentColor; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="label">CONNECTING</div>
+
+<script>
+// Each state has a colour, an "energy" (how bright and active), and a spin speed.
+const STATES = {
+  idle:      { rgb: [46, 200, 255],  energy: .25, spin: .15, label: "STANDING BY" },
+  listening: { rgb: [70, 255, 170],  energy: .70, spin: .30, label: "LISTENING" },
+  thinking:  { rgb: [255, 178, 50],  energy: .60, spin: 1.6, label: "THINKING" },
+  speaking:  { rgb: [120, 210, 255], energy: 1.0, spin: .50, label: "SPEAKING" },
+  offline:   { rgb: [100, 110, 130], energy: .05, spin: .03, label: "OFFLINE" }
+};
+
+let target = "offline";
+const cur = { rgb: [100, 110, 130], energy: .05, spin: .03 };
+const label = document.getElementById("label");
+
+function setState(name) {
+  if (!STATES[name]) return;
+  target = name;
+  label.textContent = STATES[name].label;
+  const [r, g, b] = STATES[name].rgb;
+  label.style.color = `rgb(${r},${g},${b})`;
+}
+
+const cv = document.getElementById("c");
+const ctx = cv.getContext("2d");
+let W, H, dpr;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = cv.width = innerWidth * dpr;
+  H = cv.height = innerHeight * dpr;
+}
+addEventListener("resize", resize);
+resize();
+
+const lerp = (a, b, k) => a + (b - a) * k;
+let rot = 0, level = 0, last = performance.now();
+
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, .1);
+  last = now;
+  const t = now / 1000;
+  const S = STATES[target];
+
+  // Ease smoothly toward the current state's look
+  const k = 1 - Math.pow(.001, dt);
+  for (let i = 0; i < 3; i++) cur.rgb[i] = lerp(cur.rgb[i], S.rgb[i], k);
+  cur.energy = lerp(cur.energy, S.energy, k);
+  cur.spin = lerp(cur.spin, S.spin, k);
+  rot += dt * cur.spin;
+
+  // While speaking, fake a "voice level" that wobbles like real speech
+  const voice = target === "speaking"
+    ? .45 + .55 * Math.abs(Math.sin(t * 9.3) * Math.sin(t * 3.7 + 1) + .3 * Math.sin(t * 21))
+    : 0;
+  level = lerp(level, Math.min(voice, 1), Math.min(1, k * 2));
+
+  const [r, g, b] = cur.rgb.map(Math.round);
+  const col = a => `rgba(${r},${g},${b},${a})`;
+  const cx = W / 2, cy = H * .46, R = Math.min(W, H) * .2;
+
+  ctx.clearRect(0, 0, W, H);
+
+  // Soft glow behind everything
+  const glow = ctx.createRadialGradient(cx, cy, R * .2, cx, cy, R * 2.6);
+  glow.addColorStop(0, col(.35 * cur.energy + .08));
+  glow.addColorStop(1, col(0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  // The glowing core
+  const pulse = 1 + .04 * Math.sin(t * 2) * (1 + cur.energy) + .12 * level;
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * pulse);
+  core.addColorStop(0, "rgba(255,255,255,.95)");
+  core.addColorStop(.35, col(.9));
+  core.addColorStop(1, col(.12));
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * pulse, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Three rotating HUD rings made of dashed arcs
+  for (let i = 0; i < 3; i++) {
+    const rr = R * (1.3 + i * .28);
+    const dir = i % 2 ? -1 : 1;
+    const segs = 6 + i * 3;
+    ctx.strokeStyle = col(Math.max(.1, .25 + .35 * cur.energy - i * .06));
+    ctx.lineWidth = dpr * (2 - i * .4);
+    for (let s = 0; s < segs; s++) {
+      const a0 = rot * dir * (1 + i * .6) + s * (Math.PI * 2 / segs);
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr, a0, a0 + (Math.PI * 2 / segs) * .6);
+      ctx.stroke();
+    }
+  }
+
+  // Listening: ripples spreading outward
+  if (target === "listening") {
+    for (let i = 0; i < 3; i++) {
+      const p = ((t * .7) + i / 3) % 1;
+      ctx.strokeStyle = col((1 - p) * .5);
+      ctx.lineWidth = dpr * 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, R * (1.1 + p * 1.2), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Speaking: a wobbling waveform ring
+  if (level > .02) {
+    ctx.strokeStyle = col(.9);
+    ctx.lineWidth = dpr * 2.2;
+    ctx.beginPath();
+    const N = 120;
+    for (let i = 0; i <= N; i++) {
+      const a = i / N * Math.PI * 2;
+      const wave = Math.sin(a * 6 + t * 8) * Math.sin(a * 3 - t * 5);
+      const rr = R * 1.14 + level * R * .22 * wave;
+      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Thinking: a bright arc sweeping around
+  if (target === "thinking") {
+    ctx.strokeStyle = col(.95);
+    ctx.lineWidth = dpr * 3;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.14, t * 3, t * 3 + 1.2);
+    ctx.stroke();
+  }
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Connect to Jarvis. The browser reconnects automatically if he restarts.
+const es = new EventSource("/events?view=avatar");
+es.onmessage = e => {
+  const m = JSON.parse(e.data);
+  if (m.type === "state") setState(m.state);
+};
+es.onerror = () => setState("offline");
+</script>
+</body>
+</html>
